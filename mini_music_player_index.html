@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini Music Player — Donut</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #161a22;
+      --text: #e8e8f0;
+      --muted: #9aa0a6;
+      --accent: #7c3aed; /* purple */
+    }
+    * { box-sizing: border-box; }
+    html, body { margin:0; padding:0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Noto Sans Thai", "Noto Sans", sans-serif; }
+    a { color: var(--accent); text-decoration: none; }
+    .wrap { max-width: 920px; margin: 28px auto 60px; padding: 0 16px; }
+    .app { background: var(--card); border-radius: 16px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    .flex { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
+    @media (max-width: 760px){ .flex { grid-template-columns: 1fr; } }
+
+    /* Vinyl */
+    .vinyl-wrap { display:flex; align-items:center; justify-content:center; }
+    .vinyl {
+      width: 280px; height: 280px; border-radius: 50%;
+      background:
+        radial-gradient(circle at 50% 50%, #222 0 40%, transparent 41%),
+        repeating-radial-gradient(circle at 50% 50%, #0a0c10 0 2px, #11141a 3px 5px);
+      position: relative; box-shadow: inset 0 0 0 10px #0b0e13, 0 12px 24px rgba(0,0,0,.5);
+      animation: spin 6s linear infinite; animation-play-state: paused;
+    }
+    .vinyl.playing { animation-play-state: running; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .label {
+      width: 120px; height: 120px; border-radius: 50%; position:absolute; left:50%; top:50%;
+      transform: translate(-50%,-50%); overflow: hidden; box-shadow: 0 0 0 6px #0b0e13;
+      display:flex; align-items:center; justify-content:center; background:#4c1d95;
+    }
+    .label img { width:100%; height:100%; object-fit: cover; }
+
+    /* Controls */
+    .controls { display:flex; align-items:center; gap:10px; }
+    .btn {
+      appearance:none; border:none; border-radius: 999px; cursor:pointer;
+      background:#fff; color:#111; padding:10px 14px; font-weight:600;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn.sec { background:#2a2f3a; color:#fff; }
+    .time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; min-width: 70px; text-align:center; }
+
+    /* Seek/Volume */
+    .range { -webkit-appearance:none; width:100%; height:8px; background:#2a2f3a; border-radius:999px; outline:none; }
+    .range::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:#fff; cursor:pointer; border:2px solid var(--accent); }
+    .row { display:flex; align-items:center; gap:12px; }
+    .vol { width: 120px; }
+
+    /* Playlist */
+    .meta { margin-bottom: 10px; }
+    .title { font-size: 18px; font-weight: 700; }
+    .artist { color: var(--muted); font-size: 13px; }
+    .list { margin-top: 16px; max-height: 260px; overflow:auto; }
+    .item { display:flex; align-items:center; gap:12px; padding:10px; border-radius:12px; cursor:pointer; }
+    .item:hover { background:#1d2230; }
+    .item.active { background:#23293a; }
+    .cover { width:48px; height:48px; border-radius:8px; overflow:hidden; flex: 0 0 auto; }
+    .cover img { width:100%; height:100%; object-fit:cover; display:block; }
+    .info { display:flex; flex-direction:column; gap:4px; }
+    .info .t { font-weight:600; }
+    .info .a { font-size:12px; color: var(--muted); }
+    footer { margin-top:14px; color:#8a8f98; font-size:12px; text-align:center; }
+    #player { width:1px; height:1px; opacity:0; position:absolute; left:-9999px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="app">
+      <div class="flex">
+        <div class="vinyl-wrap">
+          <div class="vinyl" id="vinyl">
+            <div class="label"><img id="labelImg" alt=""></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="meta">
+            <div class="title" id="songTitle">เพลง</div>
+            <div class="artist" id="songArtist">ศิลปิน</div>
+          </div>
+
+          <div class="controls">
+            <button class="btn sec" id="prevBtn">⏮︎</button>
+            <button class="btn" id="playBtn">▶︎ เล่น</button>
+            <button class="btn sec" id="nextBtn">⏭︎</button>
+            <div class="time" id="cur">0:00</div>
+            <input type="range" id="seek" class="range" min="0" max="100" value="0" step="0.1" aria-label="เลื่อนตำแหน่งเพลง">
+            <div class="time" id="dur">0:00</div>
+          </div>
+
+          <div class="row" style="margin-top:12px;">
+            <span>🔊</span>
+            <input type="range" id="vol" class="range vol" min="0" max="100" value="70">
+            <span id="volVal" class="time">70%</span>
+          </div>
+
+          <div class="list" id="list"></div>
+        </div>
+      </div>
+      <div id="player"></div>
+    </div>
+
+    <footer>Made for Donut • YouTube playlist • ฝัง Notion ได้</footer>
+  </div>
+
+  <script>
+    // ===== Playlist (แก้ไขได้ตามใจ) =====
+    const PLAYLIST = [
+      { title: "Track 1", artist: "YouTube", cover: "https://i.pinimg.com/1200x/08/34/b5/0834b5929c65d0d62550812ea13bd455.jpg", url: "https://youtu.be/LE2_BeKcG4E?si=Iwxpaquyl5BqkGjP" },
+      // { title: "ตัวอย่างเพลง 2", artist: "ศิลปิน", cover: "https://...jpg", url: "https://youtu.be/<id>" },
+      // เพิ่มได้เรื่อย ๆ
+    ];
+
+    // ===== Utils =====
+    const $ = sel => document.querySelector(sel);
+    const $$ = sel => document.querySelectorAll(sel);
+    const timeFmt = s => {
+      s = Math.max(0, Math.floor(s || 0));
+      const m = Math.floor(s / 60); const ss = s % 60;
+      return m + ":" + String(ss).padStart(2, "0");
+    };
+    function extractYouTubeId(u) {
+      try {
+        const url = new URL(u);
+        if (url.hostname.includes('youtu.be')) return url.pathname.slice(1);
+        if (url.searchParams.get('v')) return url.searchParams.get('v');
+        const parts = url.pathname.split('/').filter(Boolean);
+        return parts.pop();
+      } catch(e) { return u; }
+    }
+
+    // ===== YouTube API =====
+    const tag = document.createElement('script');
+    tag.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(tag);
+
+    let player, ready = false, curIndex = 0, duration = 0, tick;
+
+    window.onYouTubeIframeAPIReady = function() {
+      player = new YT.Player('player', {
+        height: '1', width: '1',
+        videoId: extractYouTubeId(PLAYLIST[curIndex].url),
+        playerVars: { autoplay: 0, controls: 0, rel: 0, modestbranding: 1 },
+        events: { onReady, onStateChange }
+      });
+    };
+
+    function onReady() {
+      ready = true;
+      renderList();
+      loadTrack(0);
+      setVolume(70);
+      bindUI();
+    }
+
+    function onStateChange(ev) {
+      // Update play btn & vinyl
+      updatePlayUI();
+      if (ev.data === YT.PlayerState.ENDED) next();
+      if (ev.data === YT.PlayerState.PLAYING) {
+        duration = Math.floor(player.getDuration() || 0);
+        $("#dur").textContent = timeFmt(duration);
+        startTick();
+      } else {
+        stopTick();
+      }
+    }
+
+    function startTick() {
+      stopTick();
+      tick = setInterval(() => {
+        const t = Math.floor(player.getCurrentTime() || 0);
+        $("#cur").textContent = timeFmt(t);
+        if (duration > 0) $("#seek").value = (t / duration) * 100;
+      }, 300);
+    }
+    function stopTick(){ if (tick) clearInterval(tick); }
+
+    // ===== UI & Controls =====
+    function bindUI() {
+      $("#playBtn").addEventListener("click", toggle);
+      $("#prevBtn").addEventListener("click", prev);
+      $("#nextBtn").addEventListener("click", next);
+      $("#seek").addEventListener("input", (e) => {
+        if (!ready) return;
+        const p = parseFloat(e.target.value) / 100;
+        if (duration > 0) player.seekTo(duration * p, true);
+      });
+      $("#vol").addEventListener("input", (e) => setVolume(parseInt(e.target.value, 10)));
+    }
+
+    function updatePlayUI() {
+      const playing = ready && player.getPlayerState() === YT.PlayerState.PLAYING;
+      $("#playBtn").textContent = playing ? "⏸︎ หยุด" : "▶︎ เล่น";
+      $("#vinyl").classList.toggle("playing", playing);
+    }
+
+    function setVolume(v) {
+      $("#volVal").textContent = v + "%";
+      if (ready && player && typeof player.setVolume === "function") player.setVolume(v);
+    }
+
+    function loadTrack(i) {
+      curIndex = i;
+      const t = PLAYLIST[i];
+      $("#songTitle").textContent = t.title;
+      $("#songArtist").textContent = t.artist || "YouTube";
+      $("#labelImg").src = t.cover || "";
+      duration = 0; $("#cur").textContent = "0:00"; $("#dur").textContent = "0:00"; $("#seek").value = 0;
+      // cue & play from start on first user action
+      if (ready) {
+        player.loadVideoById(extractYouTubeId(t.url), 0, "hd720");
+        setTimeout(()=>updatePlayUI(), 200);
+      }
+      // highlight list
+      $$(".item").forEach((el, idx) => el.classList.toggle("active", idx === i));
+    }
+
+    function toggle() {
+      if (!ready) return;
+      const s = player.getPlayerState();
+      if (s === YT.PlayerState.PLAYING || s === YT.PlayerState.BUFFERING) player.pauseVideo();
+      else player.playVideo();
+      updatePlayUI();
+    }
+    function prev() { loadTrack((curIndex - 1 + PLAYLIST.length) % PLAYLIST.length); }
+    function next() { loadTrack((curIndex + 1) % PLAYLIST.length); }
+
+    function renderList() {
+      const list = $("#list");
+      list.innerHTML = "";
+      PLAYLIST.forEach((t, i) => {
+        const item = document.createElement("div");
+        item.className = "item" + (i===curIndex ? " active" : "");
+        item.innerHTML = `
+          <div class="cover"><img src="${t.cover || ""}" alt=""></div>
+          <div class="info"><div class="t">${t.title}</div><div class="a">${t.artist || ""}</div></div>
+        `;
+        item.addEventListener("click", () => loadTrack(i));
+        list.appendChild(item);
+      });
+    }
+  </script>
+</body>
+</html>
